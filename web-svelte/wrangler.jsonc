@@ -42,8 +42,9 @@
   ],
   "routes": [
     {
-      "pattern": "gulp.rsvp",
-      "custom_domain": true
+      "pattern": "gulp.rsvp/*",
+      "zone_name": "gulp.rsvp"
     }
-  ]
+  ],
+  "account_id": "6641a84444ee442e730a243f17fedc13"
 }

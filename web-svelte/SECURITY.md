@@ -32,6 +32,6 @@ Dynamic responses, including hook rejections, receive frame protection, no-sniff
 
 ## Deployment and reporting
 
-Use HTTPS on the Worker custom domain. Verify the active Cloudflare zone, custom-domain association, certificates and secret names. Health status means the app responds, not that keys or quotas work. Keep SDK/framework dependencies reviewed and updated.
+Use HTTPS on the public Worker domain. Cloudflare Always Use HTTPS redirects HTTP traffic to HTTPS. Verify the active Cloudflare zone, Worker route and proxied DNS association, certificates and secret names. Health status means the app responds, not that keys or quotas work. Keep SDK/framework dependencies reviewed and updated.
 
 Report suspected vulnerabilities privately to the maintainer. Do not publish secrets or exploit details in public issues.

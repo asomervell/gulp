@@ -99,7 +99,7 @@ See [the app security notes](web-svelte/SECURITY.md) for persistence, resource l
 
 ## Deploy to Cloudflare Workers
 
-The configuration uses `@sveltejs/adapter-cloudflare`, the `nodejs_compat` flag for SDK/Buffer compatibility, an `ASSETS` binding, native rate-limit bindings, and a custom-domain route for `gulp.rsvp`. The account must control the domain's active Cloudflare zone.
+The configuration uses `@sveltejs/adapter-cloudflare`, the `nodejs_compat` flag for SDK/Buffer compatibility, an `ASSETS` binding, native rate-limit bindings, and a zone route for `gulp.rsvp/*`. The account must control the domain's active Cloudflare zone.
 
 First verify the package locally:
 
@@ -132,7 +132,7 @@ npx wrangler secret put OPENAI_API_KEY
 
 Each command prompts privately for its value. Confirm the Worker has all three secrets before declaring URL/file services operational. Wrangler can deploy without service keys, but those features will return 503 until configured.
 
-The custom-domain route lets Cloudflare manage the Worker DNS/certificate association. Inspect existing records first; do not change unrelated mail or other-host records. If the domain is in another account, transfer/delegate it appropriately before switching traffic. A `workers.dev` address is also enabled for diagnostics. Use the Cloudflare dashboard/Workers Builds with `web-svelte` as the repository root if adding automatic builds; this repo does not yet contain an authenticated CI deployment workflow.
+Production uses the `gulp.rsvp/*` Worker route over a proxied apex A record (`192.0.2.1`, a reserved documentation address). The Worker serves all requests and static assets; it does not fetch that placeholder as an origin. This removes the former Railway DNS target. Keep the record proxied and the Worker route in place. Cloudflare Always Use HTTPS is enabled for this zone. Inspect existing records first and do not change unrelated mail or other-host records. If the domain is in another account, transfer/delegate it appropriately before switching traffic. A `workers.dev` address is also enabled for diagnostics. Use the Cloudflare dashboard/Workers Builds with `web-svelte` as the repository root if adding automatic builds; this repo does not yet contain an authenticated CI deployment workflow.
 
 After deployment check both the page and the health/image responses:
 
@@ -159,9 +159,9 @@ X needs public 200 responses for the page and image. Local tests verify those re
 - Upload 413: keep the selected file under 20 MiB and the whole request under 50 MiB. Increasing a Node environment variable has no effect here.
 - URL 502: check Firecrawl access, credentials and quota; try a public article or paste the text. Private/local literal URLs are rejected.
 - Cross-origin form 403: use the actual Worker/custom-domain URL consistently. CSRF checks remain enabled.
-- Domain still shows the previous host: confirm the Worker custom domain, active DNS zone/account, existing conflicting records and certificate status.
+- Domain still shows the previous host: confirm the `gulp.rsvp/*` Worker route, proxied apex DNS record, active zone/account and HTTPS certificate status.
 - Separate Browserslist age notice: the pinned graph has old browser-support data; Svelte diagnostics nevertheless report 0 errors and 0 warnings.
 
 ## Execution record
 
-The Workers migration was verified locally on November 30, 2026 with Node 26.13.1 and test execution also on Node 22.23.5: diagnostics reported 0 errors/0 warnings, the Cloudflare adapter build and Wrangler dry-run packaging succeeded, and 34 tests passed. Provider calls were intercepted using fixtures; no paid service calls were made. The prior source's forwarding-header bypass was reproduced before the fix; its regression is blocked in the actual packaged Worker. Live deployment, custom-domain availability and real provider credentials must be verified separately rather than inferred from these local results.
+The Workers migration was verified locally on November 30, 2026 with Node 26.13.1 and test execution also on Node 22.23.5: diagnostics reported 0 errors/0 warnings, the Cloudflare adapter build and Wrangler dry-run packaging succeeded, and 34 tests passed. Provider calls were intercepted using fixtures; no paid service calls were made. The prior source's forwarding-header bypass was reproduced before the fix; its regression is blocked in the actual packaged Worker. Production was subsequently deployed to the Somervell Cloudflare account: `https://gulp.rsvp/` and `https://gulp-rsvp.somervell.workers.dev/` return the app, the health endpoint returns 200, and the social PNG returns 200. Browser playback, pause, speed adjustment and saved-session recovery passed on the public domain. A bounded live check with connection reuse observed 429 responses despite changing forwarding headers; requests spread across different Cloudflare locations have independent approximate budgets. Provider secrets are not yet configured, and live URL/file processing returns clear 503 errors until those values are added.
