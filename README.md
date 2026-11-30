@@ -1,72 +1,71 @@
 # Gulp
 
-Gulp is a minimal rapid serial visual presentation (RSVP) speed reader. Paste text to read it one word at a time, with a highlighted pivot letter, playback controls, adjustable speed, and a saved reading position in your browser.
+Gulp is a minimal rapid serial visual presentation (RSVP) speed reader. Paste text to read one word at a time, with a highlighted pivot letter, playback controls, adjustable speed, and a saved reading position.
 
 ## Repository layout
 
-- **`web-svelte/`**: the Gulp application (Svelte 5, SvelteKit 2, TypeScript, Tailwind CSS 4, Vite 7). Run the commands below here.
-- The root `package.json` contains styling dependencies only; it has no app scripts and is not an npm workspace.
+- **`web-svelte/`**: the active Gulp app: Svelte 5, SvelteKit 2, TypeScript, Tailwind CSS 4, Vite 7, Cloudflare Workers.
+- The root package contains styling dependencies only, not application scripts or an npm workspace.
 
-## Requirements
+## Requirements and setup
 
-- Node.js **22.12 or newer** in the 22.x line, or a newer Node release supported by Vite 7.
-- Bun for installation using the committed `web-svelte/bun.lock`. Bun 1.4.5 was used for verification.
-- No API keys are needed to build, run, or read pasted plain text.
-
-## Quick start
+Use Node.js **22.18 or newer** (tests use native TypeScript stripping) and Bun **1.4.5** for the committed lockfile. Cloudflare deployment uses Wrangler; its version and the SvelteKit-compatible Cloudflare adapter are pinned in the app dependency graph.
 
 ```sh
 git clone https://github.com/asomervell/gulp.git
 cd gulp/web-svelte
-cp .env.example .env
+cp .dev.vars.example .dev.vars
 bun install --frozen-lockfile
 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Type a paragraph and press **Enter**, or paste text to start automatically. After a short countdown, words appear in the reader. **Shift+Enter** inserts a newline while entering text.
-
-If Bun is not installed but npm is available, the verified alternative installation command is:
+If Bun is unavailable, the alternative installation command is:
 
 ```sh
 npm exec --yes --package=bun@1.4.5 -- bun install --frozen-lockfile
 ```
 
-Install inside `web-svelte`, not the repository root. npm is used below to run scripts; `bun run <script>` is also available. Installing with `npm install` does not use the committed Bun lockfile and may resolve different dependency versions.
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Type text and press Enter, or paste to start automatically. Shift+Enter inserts a newline. Plain-text reading needs no provider keys or database. Text, speed and reading position are saved in unencrypted localStorage in this browser.
+
+For a preview of the built Worker, using Cloudflare's local runtime:
+
+```sh
+npm run build
+npm run preview -- --ip 127.0.0.1 --port 8787
+```
+
+Open [http://127.0.0.1:8787](http://127.0.0.1:8787). `node build/index.js` and the former Railway/Node configuration are no longer deployment entry points.
 
 ## Reader controls
 
 | Control | Action |
 | --- | --- |
-| Pause / Start, or Space | Pause or resume playback |
+| Pause / Start or Space | Pause / resume |
 | Restart | Return to the first word |
-| Left / Right | Move one word backward / forward |
+| Left / Right | Move one word |
 | Shift+Left / Shift+Right | Move ten words |
-| Up / Down | Change speed by 25 words per minute |
-| Speed slider | Choose 100–900 words per minute |
-| Back, or Escape | Return to the input screen |
+| Up / Down | Change speed by 25 WPM |
+| Slider | Set 100–900 WPM |
+| Back or Escape | Return to input |
 
-Keyboard speed changes currently allow 50–2000 WPM; the slider uses the narrower range above. A new session defaults to 450 WPM. The last text, position, and speed are saved in this browser's local storage. Reload and select **Resume reading** to return to the saved position, paused. Changes are saved after a 500 ms debounce; wait briefly before reloading. Restored speed is capped at 900 WPM.
+Keyboard speed changes allow 50–2000 WPM. The default is 450 WPM; restored speed is capped at 900. Changes save after 500 ms of inactivity. Wait briefly before reloading, then use Resume reading to restore the paused session.
 
-## Optional URL and file services
+## URL and file services
 
-Edit `web-svelte/.env` locally:
+Configure local values in ignored `web-svelte/.dev.vars`. Use **Cloudflare secret bindings** in production; the server reads them from `event.platform.env` at request time.
 
-| Variable | Used for |
+| Secret | Feature |
 | --- | --- |
-| `FIRECRAWL_API_KEY` | Scraping a pasted HTTP(S) URL |
-| `GROQ_API_KEY` | Cleaning and condensing extracted URL text |
-| `OPENAI_API_KEY` | Processing dropped documents and images, including text files |
-| `BODY_SIZE_LIMIT=52428800` | Node server request limit of 50 MiB, including upload overhead |
+| `FIRECRAWL_API_KEY` | URL extraction |
+| `OPENAI_API_KEY` | URL cleanup, document, text-file and image processing |
 
-URL extraction requires Firecrawl and Groq keys. File processing requires an OpenAI key. Missing configuration returns an actionable **503** response; plain-text reading remains available. Keys are read on the server at runtime. Restart after changing environment variables. Do not commit `.env` or put keys in `PUBLIC_` variables.
+URL extraction requires Firecrawl and OpenAI. OpenAI also cleans and condenses extracted URL text. File processing requires OpenAI. Missing keys return clear 503 responses while the reader remains available. Never put keys in browser code, public variables, Git, or `wrangler.jsonc`. A copied `.env` does not configure production Worker secrets.
 
-Pasted plain text is processed in the browser. URL and file workflows send content to the configured third-party services and may incur their usage charges. The URL pipeline currently uses `llama-3.3-70b-versatile`; file processing uses `gpt-4.1-mini` or `gpt-4.1-nano`. Account access, model availability, and provider support for each document format must be verified with real credentials.
+URL and upload workflows send content to the configured providers and may incur usage charges. OpenAI uses `gpt-6-luna` with reasoning disabled for URL, text, document and image processing. The former GPT-4.1 nano model is retired; do not restore that model ID. Provider account access, quotas, available models and file-format support must be verified with actual credentials. PDF and DOCX use Responses file inputs with storage disabled; URL/text and image requests use Chat Completions. Real document extraction still depends on valid content and available account credits.
 
-Drop one file onto the input screen to process it. The server accepts PDF, DOCX, common text formats, and PNG/JPEG/GIF/WebP extensions, with a **20 MiB per-file** limit. Legacy `.doc` files are rejected by the server despite being accepted by the frontend filter; convert them first. Accepted extensions do not guarantee provider support or successful extraction. The 50 MiB request limit does not raise the 20 MiB file limit.
+Drop one file onto the input screen. The server retains PDF, DOCX, common text-format and PNG/JPEG/GIF/WebP input paths. Individual files must be **20 MiB or smaller**. Multipart requests are capped at **50 MiB** while streaming, including requests with no Content-Length; URL JSON bodies are capped at **64 KiB**. A filename/MIME whitelist is not a guarantee of provider support or content safety. Legacy `.doc` is rejected; convert it first. The old Node `BODY_SIZE_LIMIT` variable is not used by Workers.
 
-## Check, build, and test
-
-Run from `web-svelte`:
+## Checks and tests
 
 ```sh
 npm run check
@@ -74,61 +73,97 @@ npm run build
 npm test
 ```
 
-`check` runs Svelte and TypeScript diagnostics. `build` produces the Node server in `build/`. `test` uses Node's built-in test runner, starts the existing production build on a temporary loopback port, and stops it afterward. Rebuild after source changes before running tests.
+`check` runs Svelte/TypeScript diagnostics. `build` emits the Worker and static assets under `.svelte-kit/cloudflare`. `test` dry-runs Wrangler packaging and runs Node's test runner plus Miniflare against that actual packaged Worker. Rebuild after source changes. Tests do not deploy or read `.env`/`.dev.vars`.
 
-The nine smoke tests cover the rendered page, health response and a response header, malformed JSON, missing/private URLs, empty/unsupported uploads, and clear missing-key errors. Tests deliberately clear provider keys in the child server and make no external service calls. They do not automate browser playback or verify live extraction/summarization.
+Coverage includes page/API validation, social metadata/PNG, CSRF form rejection, native rate-limit bindings, forged forwarding-header and encoded-route regressions, failing/missing protection bindings, streamed body limits, and provider payloads using intercepted dummy requests. Text, PDF, DOCX and image request wiring are checked inside the Worker runtime, including a 19 MiB PDF fixture and rejection above the 20 MiB file cap. This verifies integration mechanics, not provider credentials, document extraction quality, maximum concurrent uploads, or real provider support for each format.
 
-For browser verification: enter a paragraph, confirm word advancement, pause, change speed, step between words, restart, then wait at least 500 ms and reload. Select Resume reading and confirm the position and speed return.
+For browser checks, enter a paragraph, confirm advancement and controls, wait at least 500 ms, reload and restore the session. Back should focus the input again.
 
-## Run the production server locally
+## Rate limits and security boundary
+
+The hook uses **SvelteKit's resolved route ID** so encoded path aliases cannot skip API protection. Client identity comes from the Cloudflare adapter's `getClientAddress()`, backed by Cloudflare's ingress-supplied address; caller-provided X-Forwarded-For/X-Real-IP are not used as identities.
+
+`wrangler.jsonc` declares native rate-limit bindings for:
+
+- 10 API requests per client per 60 seconds, shared across API endpoints.
+- 30 dynamic non-API requests per client per 60 seconds. Static assets are served separately.
+- 100 provider-route POST requests per 60 seconds under a shared service key.
+
+Health checks do not consume these budgets. Limits return 429 with Retry-After; missing bindings, failed checks or missing client address return 503 before endpoint processing. Protection does not fall back to a per-process Map.
+
+Cloudflare's native counters are **approximate and local to each Cloudflare location**. The shared provider guard is an overload control, not a strict worldwide usage or spending cap. Set provider account spending limits, and use a Durable Object/shared quota if a strict global budget is needed. Same-zone Worker forwarding must preserve the trusted client-address boundary. See [Cloudflare's rate-limit documentation](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/).
+
+See [the app security notes](web-svelte/SECURITY.md) for persistence, resource limits and deployment responsibilities.
+
+## Deploy to Cloudflare Workers
+
+The configuration uses `@sveltejs/adapter-cloudflare`, the `nodejs_compat` flag for SDK/Buffer compatibility, an `ASSETS` binding, native rate-limit bindings, and a zone route for `gulp.rsvp/*`. The account must control the domain's active Cloudflare zone.
+
+First verify the package locally:
 
 ```sh
-npm run build
-HOST=127.0.0.1 PORT=3000 ORIGIN=http://127.0.0.1:3000 node --env-file=.env build/index.js
+npm run check
+npm run deploy:check
+npm test
 ```
 
-Open [http://127.0.0.1:3000](http://127.0.0.1:3000). The command above uses macOS/Linux environment syntax. Node does not automatically load `.env`; `--env-file=.env` loads the copied file, including the upload limit. In a hosted environment, inject variables through the host instead and run `node build/index.js`. Set `ORIGIN` to the actual public scheme and hostname. `HOST` and `PORT` control the listen address; bind to `0.0.0.0` only when access from other machines is intended.
-
-For Vite's local production preview instead:
+Sign into the intended Cloudflare account:
 
 ```sh
-npm run preview -- --host 127.0.0.1 --port 4173 --strictPort
+npx wrangler login
+npx wrangler whoami
 ```
 
-This is a local preview server; use the Node adapter output for deployment. The repository includes `web-svelte/railpack.json` with Bun install/build steps, `node build/index.js`, and the 50 MiB body setting. Configure a host to use **`web-svelte` as its project root**.
-
-Health check (use the port of your running server):
+Deploy the reviewed build:
 
 ```sh
-curl --fail http://127.0.0.1:3000/api/health
+npm run deploy
 ```
 
-Expected shape: `{"status":"ok","timestamp":"..."}`. Health checks do not validate provider credentials.
+Configure each service secret without putting values in the command line or Git:
+
+```sh
+npx wrangler secret put FIRECRAWL_API_KEY
+npx wrangler secret put OPENAI_API_KEY
+```
+
+Each command prompts privately for its value. Confirm the Worker has both secrets before declaring URL/file services operational. Wrangler can deploy without service keys, but those features will return 503 until configured.
+
+Production uses the `gulp.rsvp/*` Worker route over a proxied apex A record (`192.0.2.1`, a reserved documentation address). The Worker serves all requests and static assets; it does not fetch that placeholder as an origin. This removes the former Railway DNS target. Keep the record proxied and the Worker route in place. Cloudflare Always Use HTTPS is enabled for this zone. Inspect existing records first and do not change unrelated mail or other-host records. If the domain is in another account, transfer/delegate it appropriately before switching traffic. A `workers.dev` address is also enabled for diagnostics. Use the Cloudflare dashboard/Workers Builds with `web-svelte` as the repository root if adding automatic builds; this repo does not yet contain an authenticated CI deployment workflow.
+
+After deployment check both the page and the health/image responses:
+
+```sh
+curl --fail https://gulp.rsvp/api/health
+curl --fail -I https://gulp.rsvp/og-image.png
+```
+
+A healthy response alone does not test secrets. With real credentials, verify an accessible public URL, a small supported document, and an image through the UI. Check the live rate limiter without invoking providers using invalid inputs, then allow its minute window to expire.
+
+## Social sharing
+
+Open Graph and X `summary_large_image` metadata is present in initial server HTML. The social image is `web-svelte/static/social/gulp-card-v2.png`, a 1200 × 600 PNG (~31 KB), with an absolute URL of `https://gulp.rsvp/social/gulp-card-v2.png` and descriptive alt text. `robots.txt` allows crawling.
+
+Both `og:image` and `twitter:image` point to the versioned image URL, with `og:image:secure_url` explicitly set. The original `/og-image.png` remains available for older shares. X needs public 200 responses for the page and image. When replacing the artwork, use a new filename and update both tags so old image URLs remain stable. Live Twitterbot requests verify the HTML metadata and PNG responses; they do not prove X has refreshed its cached card. If a new post still shows an older preview, try the fresh page URL `https://gulp.rsvp/?card=v2` in the X composer without posting.
 
 ## Troubleshooting
 
-- **Missing script / wrong app:** change into `web-svelte`. The root has no dev/build scripts and `web` is the older demo.
-- **Old Node / engine errors:** use a supported Node version as listed above. `.npmrc` enables strict engine checks.
-- **503 from extraction or uploads:** configure the relevant keys above and restart. Pasting text works without them.
-- **502 extracting a URL:** Firecrawl may be unable to access the page, or its credentials/quota may be invalid. Try accessible article text or paste it directly. Private/local URLs are rejected with 400.
-- **413 on upload:** files must fit the 20 MiB application limit. Also set `BODY_SIZE_LIMIT=52428800` on the running Node process; without it the adapter defaults to 512 KiB.
-- **429 while testing:** the current in-memory limiter allows 30 general requests and 10 API requests per minute per reported IP. Health checks share the API budget. Wait for `Retry-After`; restarting a local server clears its counters. This can also affect repeated page loads or tests sharing an IP.
-- **403 on form submissions behind a proxy:** set `ORIGIN` to the public URL and preserve the correct origin through the proxy.
-- **Port in use:** choose a different `--port` for Vite, or `PORT` for the Node server, and open that matching URL. Update `ORIGIN` as well for the Node server.
-- **Diagnostics warnings:** the verified source reports three Svelte warnings (drop-target accessibility and two DOM references), a deprecated `csrf.checkOrigin` setting, and stale Browserslist data. They do not stop the build, but are outstanding cleanup items.
+- Missing script: run commands inside `web-svelte`, not the root.
+- Missing package/engine errors: use Node 22.18+ and the locked Bun installation. Do not use the latest Cloudflare adapter blindly: the selected 7.x adapter matches this SvelteKit 2 app.
+- Provider 503: configure the corresponding Worker secrets; local `.dev.vars` values do not deploy automatically. If the message mentions OpenAI availability, check API credits, model access and usage limits in the provider account. A valid API key alone does not provide credits. URL processing falls back to basic Markdown cleanup if its OpenAI step fails; file processing needs a successful OpenAI response.
+- Protection 503: ensure all three native rate-limit bindings exist in the active configuration. Check Cloudflare client-address transforms; protection deliberately fails closed.
+- 429: follow Retry-After. Health checks remain available. The native API does not expose an exact remaining-count header.
+- Upload 413: keep the selected file under 20 MiB and the whole request under 50 MiB. Increasing a Node environment variable has no effect here.
+- URL 502: check Firecrawl access, credentials and quota; try a public article or paste the text. Private/local literal URLs are rejected.
+- Cross-origin form 403: use the actual Worker/custom-domain URL consistently. CSRF checks remain enabled.
+- Domain still shows the previous host: confirm the `gulp.rsvp/*` Worker route, proxied apex DNS record, active zone/account and HTTPS certificate status.
+- Separate Browserslist age notice: the pinned graph has old browser-support data; Svelte diagnostics nevertheless report 0 errors and 0 warnings.
 
-## Verified execution
+## Execution record
 
-On November 30, 2026, starting from commit `fe6e6ba` and with the missing-key startup fix in this change:
+The Workers migration was verified locally on November 30, 2026 with Node 26.13.1 and test execution also on Node 22.23.5: diagnostics reported 0 errors/0 warnings, the Cloudflare adapter build and Wrangler dry-run packaging succeeded, and 34 tests passed. Those initial provider checks used intercepted fixtures. The prior source's forwarding-header bypass was reproduced before the fix; its regression is blocked in the actual packaged Worker. Production was subsequently deployed to the Somervell Cloudflare account: `https://gulp.rsvp/` and `https://gulp-rsvp.somervell.workers.dev/` return the app, the health endpoint returns 200, and the social PNG returns 200. Browser playback, pause, speed adjustment and saved-session recovery passed on the public domain. A bounded live check with connection reuse observed 429 responses despite changing forwarding headers; requests spread across different Cloudflare locations have independent approximate budgets.
 
-- Frozen Bun installation succeeded (142 packages; Bun 1.4.5).
-- `npm run check` completed with **0 errors and 3 warnings**.
-- `npm run build` succeeded with empty provider keys on Node 26.13.1.
-- All **9 smoke tests passed** on Node 26.13.1 and Node 22.23.5.
-- Browser checks passed for plain-text playback, pause, stepping, speed adjustment, restart, and saved-session recovery.
-- Live provider extraction and document processing were **not tested** because no service credentials were configured.
-
-The original production build failed at module initialization with a missing Firecrawl key. API clients now initialize only when their configured endpoint is requested, so a credential-free build and plain-text reader work normally.
+The follow-up OpenAI-only change removed the Groq dependency and key requirement. Both production secrets (`FIRECRAWL_API_KEY` and `OPENAI_API_KEY`) are present. The previous `gpt-4.1-nano` returned a retirement error, so all processing now uses `gpt-6-luna` with reasoning disabled; PDF/DOCX use the Responses API and canonical document MIME types. Diagnostics report 0 errors/0 warnings, the build and packaging pass, and all 35 tests pass on Node 26.13.1 and Node 22.23.5, including provider-quota error handling. Live Firecrawl extraction of the IANA example-domain page returns readable text and browser playback works without console errors. OpenAI returns `429` with “no credits remaining” for the configured account, so the URL result uses fallback cleanup and successful live AI text/image/document processing is not yet verified. Add OpenAI API credits, then retry these flows; the revised upload endpoint reports an actionable 503 instead of a generic internal error.
 
 ## License
 

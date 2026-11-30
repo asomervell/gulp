@@ -1,74 +1,6 @@
 import type { Handle } from "@sveltejs/kit";
 
 /**
- * IMPORTANT: Set BODY_SIZE_LIMIT environment variable to allow file uploads.
- * Default SvelteKit limit is 512KB. For file uploads, set:
- *   BODY_SIZE_LIMIT=52428800  (50MB)
- * or
- *   BODY_SIZE_LIMIT=0  (unlimited, then we handle it ourselves below)
- */
-
-/**
- * Simple in-memory rate limiter
- * In production, consider using Redis or a distributed cache
- */
-const rateLimitStore = new Map<string, { count: number; resetTime: number }>();
-
-const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
-const RATE_LIMIT_MAX_REQUESTS = 30; // 30 requests per minute per IP
-const RATE_LIMIT_MAX_API_REQUESTS = 10; // 10 API requests per minute per IP
-
-// Clean up old entries periodically
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, value] of rateLimitStore.entries()) {
-    if (now > value.resetTime) {
-      rateLimitStore.delete(key);
-    }
-  }
-}, 60 * 1000);
-
-function getClientIP(request: Request): string {
-  // Check common proxy headers
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    return forwarded.split(",")[0].trim();
-  }
-  const realIP = request.headers.get("x-real-ip");
-  if (realIP) {
-    return realIP;
-  }
-  // Fallback
-  return "unknown";
-}
-
-function checkRateLimit(
-  ip: string,
-  isApiRequest: boolean,
-): { allowed: boolean; remaining: number; resetTime: number } {
-  const key = `${ip}:${isApiRequest ? "api" : "general"}`;
-  const now = Date.now();
-  const maxRequests = isApiRequest
-    ? RATE_LIMIT_MAX_API_REQUESTS
-    : RATE_LIMIT_MAX_REQUESTS;
-
-  let entry = rateLimitStore.get(key);
-
-  if (!entry || now > entry.resetTime) {
-    entry = { count: 0, resetTime: now + RATE_LIMIT_WINDOW_MS };
-    rateLimitStore.set(key, entry);
-  }
-
-  entry.count++;
-
-  return {
-    allowed: entry.count <= maxRequests,
-    remaining: Math.max(0, maxRequests - entry.count),
-    resetTime: entry.resetTime,
-  };
-}
-
-/**
  * Security headers for all responses
  */
 function addSecurityHeaders(response: Response): Response {
@@ -115,90 +47,53 @@ function addSecurityHeaders(response: Response): Response {
   });
 }
 
-/**
- * Validate request size for API endpoints
- * Note: Also requires BODY_SIZE_LIMIT env var to be set >= this value
- */
-const MAX_REQUEST_SIZE = 50 * 1024 * 1024; // 50MB for file uploads
-
+// Cloudflare owns the counters and supplies the client address through the adapter.
+// Never use caller-controlled X-Forwarded-For or X-Real-IP as an identity.
 export const handle: Handle = async ({ event, resolve }) => {
-  const { request, url } = event;
-  const ip = getClientIP(request);
-  const isApiRequest = url.pathname.startsWith("/api/");
-
-  // Check rate limit
-  const rateLimit = checkRateLimit(ip, isApiRequest);
-
-  if (!rateLimit.allowed) {
-    return new Response(
-      JSON.stringify({
-        error: "Too many requests",
-        message: "Please slow down and try again later.",
-      }),
-      {
-        status: 429,
-        headers: {
-          "Content-Type": "application/json",
-          "Retry-After": String(
-            Math.ceil((rateLimit.resetTime - Date.now()) / 1000),
-          ),
-          "X-RateLimit-Remaining": "0",
-          "X-RateLimit-Reset": String(Math.ceil(rateLimit.resetTime / 1000)),
-        },
-      },
-    );
+  const { request, url, platform } = event;
+  const respond = (status: number, message: string, headers?: HeadersInit) =>
+    addSecurityHeaders(new Response(JSON.stringify({ message }), {
+      status, headers: { "Content-Type": "application/json", ...headers },
+    }));
+  const suspiciousPaths = ["/.env", "/.dev.vars", "/.git", "/wp-admin", "/wp-login",
+    "/phpmyadmin", "/admin", "/.htaccess", "/config", "/backup"];
+  if (suspiciousPaths.some((path) => url.pathname.toLowerCase().startsWith(path))) {
+    return respond(404, "Not Found");
   }
 
-  // Check request size for API endpoints
-  if (isApiRequest) {
-    const contentLength = request.headers.get("content-length");
-    if (contentLength && parseInt(contentLength, 10) > MAX_REQUEST_SIZE) {
-      return new Response(
-        JSON.stringify({
-          error: "Request too large",
-          message: "File size exceeds the maximum allowed size of 50MB.",
-        }),
-        {
-          status: 413,
-          headers: { "Content-Type": "application/json" },
-        },
-      );
+  // SvelteKit resolves/decodes route IDs before invoking this hook. Classifying
+  // raw URL paths would let encoded aliases skip the API/provider guards.
+  const routeId = event.route.id ?? url.pathname;
+  // Health checks must not consume the visitor or paid-service budgets.
+  if (routeId !== "/api/health") {
+    const isApiRequest = routeId.startsWith("/api/");
+    const limiter = isApiRequest
+      ? platform?.env?.API_RATE_LIMITER
+      : platform?.env?.GENERAL_RATE_LIMITER;
+    const providerRequest = request.method === "POST" &&
+      ["/api/extract", "/api/summarize"].includes(routeId);
+    if (!limiter || (providerRequest && !platform?.env?.PROVIDER_RATE_LIMITER)) {
+      return respond(503, "Request protection is unavailable. Please try again later.");
+    }
+
+    try {
+      const address = event.getClientAddress();
+      if (!address) return respond(503, "Client address is unavailable.");
+      const { success } = await limiter.limit({ key: address });
+      if (!success) {
+        return respond(429, "Please slow down and try again later.", { "Retry-After": "60" });
+      }
+      if (providerRequest) {
+        const budget = await platform!.env.PROVIDER_RATE_LIMITER.limit({ key: "gulp-provider-requests" });
+        if (!budget.success) {
+          return respond(429, "The service is busy. Please try again later.", { "Retry-After": "60" });
+        }
+      }
+    } catch {
+      // Binding or address failures must never bypass protection for paid APIs.
+      return respond(503, "Request protection is unavailable. Please try again later.");
     }
   }
 
-  // Block suspicious paths
-  const suspiciousPaths = [
-    "/.env",
-    "/.git",
-    "/wp-admin",
-    "/wp-login",
-    "/phpmyadmin",
-    "/admin",
-    "/.htaccess",
-    "/config",
-    "/backup",
-  ];
-
-  const lowerPath = url.pathname.toLowerCase();
-  if (suspiciousPaths.some((p) => lowerPath.startsWith(p))) {
-    return new Response("Not Found", { status: 404 });
-  }
-
-  // Process the request
-  const response = await resolve(event);
-
-  // Add security headers
-  const securedResponse = addSecurityHeaders(response);
-
-  // Add rate limit headers
-  securedResponse.headers.set(
-    "X-RateLimit-Remaining",
-    String(rateLimit.remaining),
-  );
-  securedResponse.headers.set(
-    "X-RateLimit-Reset",
-    String(Math.ceil(rateLimit.resetTime / 1000)),
-  );
-
-  return securedResponse;
+  return addSecurityHeaders(await resolve(event));
 };

@@ -1,10 +1,10 @@
-import { json, error } from "@sveltejs/kit";
+import { json, error, isHttpError } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import OpenAI from "openai";
-import { env } from "$env/dynamic/private";
+import { readLimitedBody, MAX_UPLOAD_REQUEST_BYTES } from "$lib/server/request-body";
 
-function getOpenAI(): OpenAI {
-  return new OpenAI({ apiKey: env.OPENAI_API_KEY });
+function getOpenAI(apiKey: string): OpenAI {
+  return new OpenAI({ apiKey });
 }
 
 // Security limits
@@ -101,7 +101,8 @@ function validateFileType(
  * Request: multipart/form-data with 'file' field
  * Response: { text: string, filename?: string }
  */
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ request, platform }) => {
+  const apiKey = platform?.env?.OPENAI_API_KEY;
   const contentType = request.headers.get("content-type") || "";
 
   let filename: string;
@@ -109,10 +110,10 @@ export const POST: RequestHandler = async ({ request }) => {
   let mimeType: string;
 
   if (contentType.includes("multipart/form-data")) {
-    const formData = await request.formData();
+    const formData = await readLimitedBody(request, MAX_UPLOAD_REQUEST_BYTES, (bounded) => bounded.formData());
     const file = formData.get("file") as File | null;
 
-    if (!file) {
+    if (!(file instanceof File)) {
       throw error(400, "No file provided");
     }
 
@@ -149,7 +150,7 @@ export const POST: RequestHandler = async ({ request }) => {
 
   const ext = filename?.toLowerCase().split(".").pop() || "";
 
-  if (!env.OPENAI_API_KEY) {
+  if (!apiKey) {
     throw error(503, "File processing is not configured. Set OPENAI_API_KEY on the server, or paste plain text instead.");
   }
 
@@ -159,13 +160,13 @@ export const POST: RequestHandler = async ({ request }) => {
   try {
     if (mimeType === "application/pdf" || ext === "pdf") {
       // Use OpenAI with PDF support
-      processedText = await processWithOpenAI(fileBuffer, mimeType, filename);
+      processedText = await processWithOpenAI(fileBuffer, "application/pdf", apiKey, filename);
     } else if (
       mimeType.startsWith("image/") ||
       ["png", "jpg", "jpeg", "gif", "webp"].includes(ext)
     ) {
       // Use OpenAI vision for images
-      processedText = await processImageWithOpenAI(fileBuffer, mimeType);
+      processedText = await processImageWithOpenAI(fileBuffer, mimeType, apiKey);
     } else if (
       mimeType.startsWith("text/") ||
       [
@@ -187,19 +188,24 @@ export const POST: RequestHandler = async ({ request }) => {
     ) {
       // Text files - decode and process
       const text = new TextDecoder().decode(fileBuffer);
-      processedText = await processTextWithOpenAI(text);
+      processedText = await processTextWithOpenAI(text, apiKey);
     } else if (
       mimeType ===
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
       ext === "docx"
     ) {
-      // DOCX - send to OpenAI as file
-      processedText = await processWithOpenAI(fileBuffer, mimeType, filename);
+      // DOCX - use the Responses API, which supports rich document inputs
+      processedText = await processWithOpenAI(
+        fileBuffer,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        apiKey,
+        filename,
+      );
     } else {
       // Try to process as text, let OpenAI figure it out
       const text = new TextDecoder().decode(fileBuffer);
       if (text && text.length > 50 && !containsBinaryData(text)) {
-        processedText = await processTextWithOpenAI(text);
+        processedText = await processTextWithOpenAI(text, apiKey);
       } else {
         throw error(
           415,
@@ -209,8 +215,11 @@ export const POST: RequestHandler = async ({ request }) => {
     }
   } catch (err) {
     console.error("File processing failed:", err);
-    if (err && typeof err === "object" && "status" in err) {
+    if (isHttpError(err)) {
       throw err;
+    }
+    if (err instanceof OpenAI.APIError) {
+      throw error(503, "OpenAI processing is unavailable. Check API credits, model access and usage limits, or paste plain text instead.");
     }
     throw error(500, "Failed to process file");
   }
@@ -231,14 +240,17 @@ export const POST: RequestHandler = async ({ request }) => {
 async function processWithOpenAI(
   buffer: ArrayBuffer,
   mimeType: string,
+  apiKey: string,
   filename?: string,
 ): Promise<string> {
   const base64 = Buffer.from(buffer).toString("base64");
   const dataUrl = `data:${mimeType};base64,${base64}`;
 
-  const response = await getOpenAI().chat.completions.create({
-    model: "gpt-4.1-mini",
-    messages: [
+  const response = await getOpenAI(apiKey).responses.create({
+    model: "gpt-6-luna",
+    reasoning: { effort: "none" },
+    store: false,
+    input: [
       {
         role: "system",
         content: `You are a text processor for a speed-reading app. Your job is to extract and condense document content into clean, readable paragraphs optimized for rapid serial visual presentation (RSVP).
@@ -264,23 +276,21 @@ If the content appears to be garbage or meaningless, return an empty string.`,
         role: "user",
         content: [
           {
-            type: "file",
-            file: {
-              filename: filename || "document",
-              file_data: dataUrl,
-            },
+            type: "input_file",
+            filename: filename || "document",
+            file_data: dataUrl,
           },
           {
-            type: "text",
+            type: "input_text",
             text: "Extract and summarize the content of this document for speed reading.",
           },
         ],
       },
     ],
-    max_tokens: 8000,
+    max_output_tokens: 8000,
   });
 
-  return response.choices[0]?.message?.content?.trim() || "";
+  return response.output_text?.trim() || "";
 }
 
 /**
@@ -289,12 +299,14 @@ If the content appears to be garbage or meaningless, return an empty string.`,
 async function processImageWithOpenAI(
   buffer: ArrayBuffer,
   mimeType: string,
+  apiKey: string,
 ): Promise<string> {
   const base64 = Buffer.from(buffer).toString("base64");
   const dataUrl = `data:${mimeType};base64,${base64}`;
 
-  const response = await getOpenAI().chat.completions.create({
-    model: "gpt-4.1-mini",
+  const response = await getOpenAI(apiKey).chat.completions.create({
+    model: "gpt-6-luna",
+    reasoning_effort: "none",
     messages: [
       {
         role: "system",
@@ -321,7 +333,7 @@ Output rules:
         ],
       },
     ],
-    max_tokens: 4000,
+    max_completion_tokens: 4000,
   });
 
   return response.choices[0]?.message?.content?.trim() || "";
@@ -330,9 +342,10 @@ Output rules:
 /**
  * Process plain text with OpenAI
  */
-async function processTextWithOpenAI(text: string): Promise<string> {
-  const response = await getOpenAI().chat.completions.create({
-    model: "gpt-4.1-nano",
+async function processTextWithOpenAI(text: string, apiKey: string): Promise<string> {
+  const response = await getOpenAI(apiKey).chat.completions.create({
+    model: "gpt-6-luna",
+    reasoning_effort: "none",
     messages: [
       {
         role: "system",
@@ -359,7 +372,7 @@ If the content appears to be garbage or meaningless, return an empty string.`,
         content: text.slice(0, 100000),
       },
     ],
-    max_tokens: 8000,
+    max_completion_tokens: 8000,
   });
 
   return response.choices[0]?.message?.content?.trim() || "";

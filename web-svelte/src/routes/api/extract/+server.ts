@@ -1,8 +1,8 @@
-import { json, error } from "@sveltejs/kit";
+import { json, error, isHttpError } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import Firecrawl from "@mendable/firecrawl-js";
-import Groq from "groq-sdk";
-import { env } from "$env/dynamic/private";
+import OpenAI from "openai";
+import { readLimitedBody, MAX_JSON_REQUEST_BYTES } from "$lib/server/request-body";
 
 // Maximum URL length to prevent abuse
 const MAX_URL_LENGTH = 2048;
@@ -100,12 +100,14 @@ function validateUrl(urlString: string): URL {
 /**
  * POST /api/extract
  * Extracts clean paragraph text from a URL using Firecrawl,
- * then sanitizes with Groq for fast, clean RSVP-ready text.
+ * then sanitizes with OpenAI for fast, clean RSVP-ready text.
  *
  * Request body: { url: string }
  * Response: { text: string, sourceUrl: string, title?: string }
  */
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ request, platform }) => {
+  const firecrawlKey = platform?.env?.FIRECRAWL_API_KEY;
+  const openaiKey = platform?.env?.OPENAI_API_KEY;
   // Validate content type
   const contentType = request.headers.get("content-type") || "";
   if (!contentType.includes("application/json")) {
@@ -115,11 +117,15 @@ export const POST: RequestHandler = async ({ request }) => {
   let body: { url?: string };
 
   try {
-    body = await request.json();
-  } catch {
+    body = await readLimitedBody(request, MAX_JSON_REQUEST_BYTES, (bounded) => bounded.json());
+  } catch (err) {
+    if (isHttpError(err)) throw err;
     throw error(400, "Invalid JSON body");
   }
 
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw error(400, "Expected a JSON object");
+  }
   const { url } = body;
 
   if (!url || typeof url !== "string") {
@@ -134,12 +140,12 @@ export const POST: RequestHandler = async ({ request }) => {
     throw error(400, err instanceof Error ? err.message : "Invalid URL");
   }
 
-  if (!env.FIRECRAWL_API_KEY || !env.GROQ_API_KEY) {
-    throw error(503, "URL extraction is not configured. Set FIRECRAWL_API_KEY and GROQ_API_KEY on the server, or paste plain text instead.");
+  if (!firecrawlKey || !openaiKey) {
+    throw error(503, "URL extraction is not configured. Set FIRECRAWL_API_KEY and OPENAI_API_KEY on the server, or paste plain text instead.");
   }
 
-  const firecrawl = new Firecrawl({ apiKey: env.FIRECRAWL_API_KEY });
-  const groq = new Groq({ apiKey: env.GROQ_API_KEY });
+  const firecrawl = new Firecrawl({ apiKey: firecrawlKey });
+  const openai = new OpenAI({ apiKey: openaiKey });
 
   // Step 1: Extract content using Firecrawl
   let rawContent: string;
@@ -165,12 +171,13 @@ export const POST: RequestHandler = async ({ request }) => {
     );
   }
 
-  // Step 2: Sanitize with Groq (fast inference)
+  // Step 2: Sanitize with OpenAI
   let cleanedText: string;
 
   try {
-    const completion = await groq.chat.completions.create({
-      model: "llama-3.3-70b-versatile",
+    const completion = await openai.chat.completions.create({
+      model: "gpt-6-luna",
+      reasoning_effort: "none",
       messages: [
         {
           role: "system",
@@ -207,13 +214,12 @@ If the content appears to be garbage or non-article content, return an empty str
           content: rawContent.slice(0, 15000), // Limit input size
         },
       ],
-      temperature: 0,
-      max_tokens: 8000,
+      max_completion_tokens: 8000,
     });
 
     cleanedText = completion.choices[0]?.message?.content?.trim() || "";
   } catch (err) {
-    console.error("Groq sanitization failed:", err);
+    console.error("OpenAI sanitization failed:", err);
     // Fallback: return raw content with basic cleanup
     cleanedText = rawContent
       .replace(/!\[.*?\]\(.*?\)/g, "") // Remove images

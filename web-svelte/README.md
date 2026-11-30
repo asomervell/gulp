@@ -1,25 +1,22 @@
 # Gulp web application
 
-This directory contains the active Gulp RSVP speed reader built with SvelteKit.
+This directory contains the active Gulp RSVP speed reader built with SvelteKit and deployed to Cloudflare Workers.
 
-See the [repository README](../README.md) for verified prerequisites, setup, reader controls, optional API services, production startup, testing, and troubleshooting.
-
-From this directory:
+See the [repository README](../README.md) for setup, controls, private service keys, deployment, limits, and tests.
 
 ```sh
-cp .env.example .env
+cp .dev.vars.example .dev.vars
 bun install --frozen-lockfile
 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Pasted plain text requires no API keys.
-
-To check and test:
+Pasted plain text works without service keys. For the built Worker:
 
 ```sh
 npm run check
 npm run build
 npm test
+npm run preview -- --ip 127.0.0.1 --port 8787
 ```
 
-`npm test` starts and stops the production build on a temporary local port. Build first. Live provider calls are excluded from the tests.
+Tests run the packaged Worker in Miniflare with dummy credentials and intercepted provider requests. They do not load local secrets or make paid service calls.
