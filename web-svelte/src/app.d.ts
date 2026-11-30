@@ -8,7 +8,6 @@ declare global {
         GENERAL_RATE_LIMITER: RateLimit;
         PROVIDER_RATE_LIMITER: RateLimit;
         FIRECRAWL_API_KEY?: string;
-        GROQ_API_KEY?: string;
         OPENAI_API_KEY?: string;
       };
     }

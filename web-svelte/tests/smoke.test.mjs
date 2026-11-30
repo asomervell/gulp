@@ -54,7 +54,7 @@ test("private URL is rejected before checking service configuration", async () =
 test("unconfigured URL extraction returns an actionable 503", async () => {
   const response = await extract(JSON.stringify({ url: "https://example.com" }));
   assert.equal(response.status, 503);
-  assert.match((await response.json()).message, /FIRECRAWL_API_KEY and GROQ_API_KEY/);
+  assert.match((await response.json()).message, /FIRECRAWL_API_KEY and OPENAI_API_KEY/);
 });
 
 test("empty file is rejected", async () => {

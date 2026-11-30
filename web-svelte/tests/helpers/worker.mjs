@@ -12,7 +12,7 @@ export async function createWorker({ bindings = {}, outboundService, rateLimits 
     assets: { ...config.assets, directory: resolve(config.assets.directory) },
     ratelimits: { ...Object.fromEntries(config.ratelimits.map(({ name, ...settings }) => [name, settings])), ...rateLimits },
     // Never read .env/.dev.vars or real credentials in tests.
-    bindings: { FIRECRAWL_API_KEY: "", GROQ_API_KEY: "", OPENAI_API_KEY: "", ...bindings },
+    bindings: { FIRECRAWL_API_KEY: "", OPENAI_API_KEY: "", ...bindings },
     outboundService: outboundService ?? (() => { throw new Error("Unexpected external request in offline test"); }),
   });
   // Explicitly model the user Worker alongside static assets in Miniflare 5.

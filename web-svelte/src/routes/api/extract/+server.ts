@@ -1,7 +1,7 @@
 import { json, error, isHttpError } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import Firecrawl from "@mendable/firecrawl-js";
-import Groq from "groq-sdk";
+import OpenAI from "openai";
 import { readLimitedBody, MAX_JSON_REQUEST_BYTES } from "$lib/server/request-body";
 
 // Maximum URL length to prevent abuse
@@ -100,14 +100,14 @@ function validateUrl(urlString: string): URL {
 /**
  * POST /api/extract
  * Extracts clean paragraph text from a URL using Firecrawl,
- * then sanitizes with Groq for fast, clean RSVP-ready text.
+ * then sanitizes with OpenAI for fast, clean RSVP-ready text.
  *
  * Request body: { url: string }
  * Response: { text: string, sourceUrl: string, title?: string }
  */
 export const POST: RequestHandler = async ({ request, platform }) => {
   const firecrawlKey = platform?.env?.FIRECRAWL_API_KEY;
-  const groqKey = platform?.env?.GROQ_API_KEY;
+  const openaiKey = platform?.env?.OPENAI_API_KEY;
   // Validate content type
   const contentType = request.headers.get("content-type") || "";
   if (!contentType.includes("application/json")) {
@@ -140,12 +140,12 @@ export const POST: RequestHandler = async ({ request, platform }) => {
     throw error(400, err instanceof Error ? err.message : "Invalid URL");
   }
 
-  if (!firecrawlKey || !groqKey) {
-    throw error(503, "URL extraction is not configured. Set FIRECRAWL_API_KEY and GROQ_API_KEY on the server, or paste plain text instead.");
+  if (!firecrawlKey || !openaiKey) {
+    throw error(503, "URL extraction is not configured. Set FIRECRAWL_API_KEY and OPENAI_API_KEY on the server, or paste plain text instead.");
   }
 
   const firecrawl = new Firecrawl({ apiKey: firecrawlKey });
-  const groq = new Groq({ apiKey: groqKey });
+  const openai = new OpenAI({ apiKey: openaiKey });
 
   // Step 1: Extract content using Firecrawl
   let rawContent: string;
@@ -171,12 +171,13 @@ export const POST: RequestHandler = async ({ request, platform }) => {
     );
   }
 
-  // Step 2: Sanitize with Groq (fast inference)
+  // Step 2: Sanitize with OpenAI
   let cleanedText: string;
 
   try {
-    const completion = await groq.chat.completions.create({
-      model: "llama-3.3-70b-versatile",
+    const completion = await openai.chat.completions.create({
+      model: "gpt-6-luna",
+      reasoning_effort: "none",
       messages: [
         {
           role: "system",
@@ -213,13 +214,12 @@ If the content appears to be garbage or non-article content, return an empty str
           content: rawContent.slice(0, 15000), // Limit input size
         },
       ],
-      temperature: 0,
-      max_tokens: 8000,
+      max_completion_tokens: 8000,
     });
 
     cleanedText = completion.choices[0]?.message?.content?.trim() || "";
   } catch (err) {
-    console.error("Groq sanitization failed:", err);
+    console.error("OpenAI sanitization failed:", err);
     // Fallback: return raw content with basic cleanup
     cleanedText = rawContent
       .replace(/!\[.*?\]\(.*?\)/g, "") // Remove images

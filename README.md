@@ -58,12 +58,11 @@ Configure local values in ignored `web-svelte/.dev.vars`. Use **Cloudflare secre
 | Secret | Feature |
 | --- | --- |
 | `FIRECRAWL_API_KEY` | URL extraction |
-| `GROQ_API_KEY` | Cleaning/condensing extracted URL text |
-| `OPENAI_API_KEY` | Document, text-file and image processing |
+| `OPENAI_API_KEY` | URL cleanup, document, text-file and image processing |
 
-URL extraction requires Firecrawl and Groq. File processing requires OpenAI. Missing keys return clear 503 responses while the reader remains available. Never put keys in browser code, public variables, Git, or `wrangler.jsonc`. A copied `.env` does not configure production Worker secrets.
+URL extraction requires Firecrawl and OpenAI. OpenAI also cleans and condenses extracted URL text. File processing requires OpenAI. Missing keys return clear 503 responses while the reader remains available. Never put keys in browser code, public variables, Git, or `wrangler.jsonc`. A copied `.env` does not configure production Worker secrets.
 
-URL and upload workflows send content to the configured providers and may incur usage charges. Models remain `llama-3.3-70b-versatile` for Groq and `gpt-4.1-mini`/`gpt-4.1-nano` for OpenAI. Provider account access, quotas, available models and file-format support must be verified with actual credentials. In particular, preserving an accepted DOCX input path does not prove the provider supports that file format.
+URL and upload workflows send content to the configured providers and may incur usage charges. OpenAI uses `gpt-6-luna` with reasoning disabled for URL, text, document and image processing. The former GPT-4.1 nano model is retired; do not restore that model ID. Provider account access, quotas, available models and file-format support must be verified with actual credentials. PDF and DOCX use Responses file inputs with storage disabled; URL/text and image requests use Chat Completions. Real document extraction still depends on valid content and available account credits.
 
 Drop one file onto the input screen. The server retains PDF, DOCX, common text-format and PNG/JPEG/GIF/WebP input paths. Individual files must be **20 MiB or smaller**. Multipart requests are capped at **50 MiB** while streaming, including requests with no Content-Length; URL JSON bodies are capped at **64 KiB**. A filename/MIME whitelist is not a guarantee of provider support or content safety. Legacy `.doc` is rejected; convert it first. The old Node `BODY_SIZE_LIMIT` variable is not used by Workers.
 
@@ -126,11 +125,10 @@ Configure each service secret without putting values in the command line or Git:
 
 ```sh
 npx wrangler secret put FIRECRAWL_API_KEY
-npx wrangler secret put GROQ_API_KEY
 npx wrangler secret put OPENAI_API_KEY
 ```
 
-Each command prompts privately for its value. Confirm the Worker has all three secrets before declaring URL/file services operational. Wrangler can deploy without service keys, but those features will return 503 until configured.
+Each command prompts privately for its value. Confirm the Worker has both secrets before declaring URL/file services operational. Wrangler can deploy without service keys, but those features will return 503 until configured.
 
 Production uses the `gulp.rsvp/*` Worker route over a proxied apex A record (`192.0.2.1`, a reserved documentation address). The Worker serves all requests and static assets; it does not fetch that placeholder as an origin. This removes the former Railway DNS target. Keep the record proxied and the Worker route in place. Cloudflare Always Use HTTPS is enabled for this zone. Inspect existing records first and do not change unrelated mail or other-host records. If the domain is in another account, transfer/delegate it appropriately before switching traffic. A `workers.dev` address is also enabled for diagnostics. Use the Cloudflare dashboard/Workers Builds with `web-svelte` as the repository root if adding automatic builds; this repo does not yet contain an authenticated CI deployment workflow.
 
@@ -153,7 +151,7 @@ X needs public 200 responses for the page and image. Local tests verify those re
 
 - Missing script: run commands inside `web-svelte`, not the root or old `web` demo.
 - Missing package/engine errors: use Node 22.18+ and the locked Bun installation. Do not use the latest Cloudflare adapter blindly: the selected 7.x adapter matches this SvelteKit 2 app.
-- Provider 503: configure the corresponding Worker secrets; local `.dev.vars` values do not deploy automatically.
+- Provider 503: configure the corresponding Worker secrets; local `.dev.vars` values do not deploy automatically. If the message mentions OpenAI availability, check API credits, model access and usage limits in the provider account. A valid API key alone does not provide credits. URL processing falls back to basic Markdown cleanup if its OpenAI step fails; file processing needs a successful OpenAI response.
 - Protection 503: ensure all three native rate-limit bindings exist in the active configuration. Check Cloudflare client-address transforms; protection deliberately fails closed.
 - 429: follow Retry-After. Health checks remain available. The native API does not expose an exact remaining-count header.
 - Upload 413: keep the selected file under 20 MiB and the whole request under 50 MiB. Increasing a Node environment variable has no effect here.
@@ -164,4 +162,6 @@ X needs public 200 responses for the page and image. Local tests verify those re
 
 ## Execution record
 
-The Workers migration was verified locally on November 30, 2026 with Node 26.13.1 and test execution also on Node 22.23.5: diagnostics reported 0 errors/0 warnings, the Cloudflare adapter build and Wrangler dry-run packaging succeeded, and 34 tests passed. Provider calls were intercepted using fixtures; no paid service calls were made. The prior source's forwarding-header bypass was reproduced before the fix; its regression is blocked in the actual packaged Worker. Production was subsequently deployed to the Somervell Cloudflare account: `https://gulp.rsvp/` and `https://gulp-rsvp.somervell.workers.dev/` return the app, the health endpoint returns 200, and the social PNG returns 200. Browser playback, pause, speed adjustment and saved-session recovery passed on the public domain. A bounded live check with connection reuse observed 429 responses despite changing forwarding headers; requests spread across different Cloudflare locations have independent approximate budgets. Provider secrets are not yet configured, and live URL/file processing returns clear 503 errors until those values are added.
+The Workers migration was verified locally on November 30, 2026 with Node 26.13.1 and test execution also on Node 22.23.5: diagnostics reported 0 errors/0 warnings, the Cloudflare adapter build and Wrangler dry-run packaging succeeded, and 34 tests passed. Those initial provider checks used intercepted fixtures. The prior source's forwarding-header bypass was reproduced before the fix; its regression is blocked in the actual packaged Worker. Production was subsequently deployed to the Somervell Cloudflare account: `https://gulp.rsvp/` and `https://gulp-rsvp.somervell.workers.dev/` return the app, the health endpoint returns 200, and the social PNG returns 200. Browser playback, pause, speed adjustment and saved-session recovery passed on the public domain. A bounded live check with connection reuse observed 429 responses despite changing forwarding headers; requests spread across different Cloudflare locations have independent approximate budgets.
+
+The follow-up OpenAI-only change removed the Groq dependency and key requirement. Both production secrets (`FIRECRAWL_API_KEY` and `OPENAI_API_KEY`) are present. The previous `gpt-4.1-nano` returned a retirement error, so all processing now uses `gpt-6-luna` with reasoning disabled; PDF/DOCX use the Responses API and canonical document MIME types. Diagnostics report 0 errors/0 warnings, the build and packaging pass, and all 35 tests pass on Node 26.13.1 and Node 22.23.5, including provider-quota error handling. Live Firecrawl extraction of the IANA example-domain page returns readable text and browser playback works without console errors. OpenAI returns `429` with “no credits remaining” for the configured account, so the URL result uses fallback cleanup and successful live AI text/image/document processing is not yet verified. Add OpenAI API credits, then retry these flows; the revised upload endpoint reports an actionable 503 instead of a generic internal error.

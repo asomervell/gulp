@@ -6,7 +6,7 @@ The active app runs on Cloudflare Workers. These notes describe implemented cont
 
 Pasted text is tokenized in the browser and rendered using escaped Svelte text interpolation. The current text, position and speed are saved in unencrypted localStorage under `rsvp-state`. Someone using the same browser profile, or code running on the same origin, may read it. Clear site data to remove it.
 
-URL/file services send content to Firecrawl, Groq and OpenAI using private Worker secret bindings read from `event.platform.env`. The endpoints are anonymous. Configure provider account spending caps and monitor usage. Runtime secret values must never be committed, bundled into browser code or put in public variables. Local `.dev.vars` is ignored by Git and is not production configuration.
+URL/file services send content to Firecrawl and OpenAI using private Worker secret bindings read from `event.platform.env`. The endpoints are anonymous. Configure provider account spending caps and monitor usage. Runtime secret values must never be committed, bundled into browser code or put in public variables. Local `.dev.vars` is ignored by Git and is not production configuration.
 
 ## Rate limiting
 
