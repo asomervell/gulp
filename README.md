@@ -77,7 +77,7 @@ npm test
 
 `check` runs Svelte and TypeScript diagnostics. `build` produces the Node server in `build/`. `test` uses Node's built-in test runner, starts the existing production build on a temporary loopback port, and stops it afterward. Rebuild after source changes before running tests.
 
-The nine smoke tests cover the rendered page, health response and a response header, malformed JSON, missing/private URLs, empty/unsupported uploads, and clear missing-key errors. Tests deliberately clear provider keys in the child server and make no external service calls. They do not automate browser playback or verify live extraction/summarization.
+The twelve smoke tests cover the rendered page, health response and a response header, malformed JSON, missing/private URLs, empty/unsupported uploads, clear missing-key errors, server-rendered social metadata, the social PNG, and cross-origin multipart rejection. Tests deliberately clear provider keys in the child server and make no external service calls. They do not automate browser playback or verify live extraction/summarization.
 
 For browser verification: enter a paragraph, confirm word advancement, pause, change speed, step between words, restart, then wait at least 500 ms and reload. Select Resume reading and confirm the position and speed return.
 
@@ -116,17 +116,37 @@ Expected shape: `{"status":"ok","timestamp":"..."}`. Health checks do not valida
 - **429 while testing:** the current in-memory limiter allows 30 general requests and 10 API requests per minute per reported IP. Health checks share the API budget. Wait for `Retry-After`; restarting a local server clears its counters. This can also affect repeated page loads or tests sharing an IP.
 - **403 on form submissions behind a proxy:** set `ORIGIN` to the public URL and preserve the correct origin through the proxy.
 - **Port in use:** choose a different `--port` for Vite, or `PORT` for the Node server, and open that matching URL. Update `ORIGIN` as well for the Node server.
-- **Diagnostics warnings:** the verified source reports three Svelte warnings (drop-target accessibility and two DOM references), a deprecated `csrf.checkOrigin` setting, and stale Browserslist data. They do not stop the build, but are outstanding cleanup items.
+- **Browser support data notice:** the locked dependency graph emits a stale Browserslist dataset notice. This is separate from Svelte diagnostics, which now report 0 errors and 0 warnings.
+
+## Social sharing
+
+The home page sends Open Graph and X card metadata in the initial server-rendered HTML, so crawlers do not need to execute JavaScript. The image is `web-svelte/static/og-image.png`, a 1200 × 600 PNG (about 31 KB), referenced with the absolute URL `https://gulp.rsvp/og-image.png`. It matches the reader's dark theme and pivot-letter treatment. The card type is `summary_large_image`, and both Open Graph and X image alt text are included.
+
+Deploy the updated application before testing a real post. Both `https://gulp.rsvp/` and the image URL must return public 200 responses without a login or bot challenge. `robots.txt` allows crawling. Tests validate the local production HTML and image response; they do not prove X has fetched or refreshed its cached card. During the November 30 verification, the live domain returned a Railway fallback 404, so its card was not live-verified.
+
+## GitHub Pages suitability
+
+[GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) serves static HTML, CSS, and JavaScript and [supports custom domains](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/about-custom-domains-and-github-pages), including an apex domain such as `gulp.rsvp`.
+
+| Feature | Can run entirely on GitHub Pages? |
+| --- | --- |
+| Pasted text, playback controls, speed, local saved sessions | Yes |
+| Social metadata and the PNG image | Yes, with prerendered HTML |
+| Current URL extraction and document/image summarization | No; these call server routes holding private provider keys |
+
+The current app uses `adapter-node` and cannot be published to Pages as-is. A reader-only edition could use [SvelteKit's static adapter](https://svelte.dev/docs/kit/adapter-static), prerender the home page, and remove or replace the server-backed URL/file actions. Plain-text file reading could also be implemented in the browser. Keeping the current AI services would require a separately hosted backend and its abuse controls; never ship provider keys in browser code.
+
+A migration would also need a Pages build/deploy workflow, domain verification/DNS/HTTPS configuration, and review of assets/base paths. This change does not move hosting or modify DNS. The Node hook's security headers/rate controls do not execute on a static host, so a static edition must assess the resulting policy rather than assuming those headers survive.
 
 ## Verified execution
 
 On November 30, 2026, starting from commit `fe6e6ba` and with the missing-key startup fix in this change:
 
 - Frozen Bun installation succeeded (142 packages; Bun 1.4.5).
-- `npm run check` completed with **0 errors and 3 warnings**.
+- `npm run check` completed with **0 errors and 0 warnings**.
 - `npm run build` succeeded with empty provider keys on Node 26.13.1.
-- All **9 smoke tests passed** on Node 26.13.1 and Node 22.23.5.
-- Browser checks passed for plain-text playback, pause, stepping, speed adjustment, restart, and saved-session recovery.
+- All **12 smoke tests passed** on Node 26.13.1 and Node 22.23.5.
+- Browser checks passed for plain-text playback, pause, stepping, speed adjustment, restart, saved-session recovery, and focus after returning to input. Social metadata/PNG responses and cross-origin multipart rejection passed production smoke tests.
 - Live provider extraction and document processing were **not tested** because no service credentials were configured.
 
 The original production build failed at module initialization with a missing Firecrawl key. API clients now initialize only when their configured endpoint is requested, so a credential-free build and plain-text reader work normally.

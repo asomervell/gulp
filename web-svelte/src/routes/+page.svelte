@@ -25,9 +25,8 @@
 	// Timer
 	let timerId: ReturnType<typeof setInterval> | null = null;
 
-	// DOM refs (not reactive, just for binding)
-	let inputRef: HTMLTextAreaElement | undefined;
-	let countdownRef: HTMLDivElement | undefined;
+	// The input is rebound when returning from the reader.
+	let inputRef = $state<HTMLTextAreaElement>();
 
 	// Derived
 	let currentWord = $derived(tokens[wordIndex] ?? '');
@@ -384,7 +383,24 @@
 </script>
 
 <svelte:head>
-	<title>Gulp</title>
+	<title>Gulp — A simple speed reader</title>
+	<meta name="description" content="A minimal speed reader. Paste text, set your pace, and focus on one word at a time." />
+	<link rel="canonical" href="https://gulp.rsvp/" />
+	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="Gulp" />
+	<meta property="og:title" content="Gulp — A simple speed reader" />
+	<meta property="og:description" content="A minimal speed reader. Paste text, set your pace, and focus on one word at a time." />
+	<meta property="og:url" content="https://gulp.rsvp/" />
+	<meta property="og:image" content="https://gulp.rsvp/og-image.png" />
+	<meta property="og:image:type" content="image/png" />
+	<meta property="og:image:width" content="1200" />
+	<meta property="og:image:height" content="600" />
+	<meta property="og:image:alt" content="Gulp. A simple speed reader. One word at a time." />
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content="Gulp — A simple speed reader" />
+	<meta name="twitter:description" content="A minimal speed reader. Paste text, set your pace, and focus on one word at a time." />
+	<meta name="twitter:image" content="https://gulp.rsvp/og-image.png" />
+	<meta name="twitter:image:alt" content="Gulp. A simple speed reader. One word at a time." />
 </svelte:head>
 
 <style>
@@ -427,7 +443,8 @@
 	}
 </style>
 
-<div
+<main
+	aria-label="Gulp speed reader"
 	class="h-screen w-screen flex items-center justify-center bg-background overflow-hidden"
 	ondragover={handleDragOver}
 	ondragleave={handleDragLeave}
@@ -446,6 +463,7 @@
 			</svg>
 
 			<textarea
+				aria-label="Text or URL to read"
 				bind:this={inputRef}
 				bind:value={inputValue}
 				onpaste={handlePaste}
@@ -486,7 +504,6 @@
 		<!-- Countdown Screen -->
 		{#key countdownValue}
 			<div
-				bind:this={countdownRef}
 				class="font-geist-mono text-8xl text-muted-foreground select-none animate-countdown"
 			>
 				{countdownValue}
@@ -554,6 +571,7 @@
 
 						<div class="flex items-center gap-2">
 							<input
+								aria-label="Reading speed in words per minute"
 								type="range"
 								min="100"
 								max="900"
@@ -571,4 +589,4 @@
 				</div>
 		</div>
 	{/if}
-</div>
+</main>

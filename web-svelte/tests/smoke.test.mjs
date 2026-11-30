@@ -104,3 +104,36 @@ test("unconfigured file processing returns an actionable 503", async () => {
   assert.equal(response.status, 503);
   assert.match((await response.json()).message, /OPENAI_API_KEY/);
 });
+
+test("social crawlers receive complete metadata without JavaScript", async () => {
+  const response = await fetch(baseUrl, { headers: { "User-Agent": "Twitterbot/1.0" } });
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /property="og:image" content="https:\/\/gulp\.rsvp\/og-image\.png"/);
+  assert.match(html, /name="twitter:card" content="summary_large_image"/);
+  assert.match(html, /name="twitter:image" content="https:\/\/gulp\.rsvp\/og-image\.png"/);
+  assert.match(html, /property="og:image:alt" content="[^"]+"/);
+  const robots = await fetch(`${baseUrl}/robots.txt`);
+  assert.equal(robots.status, 200);
+  assert.doesNotMatch(await robots.text(), /Disallow:\s*\/\s*$/m);
+});
+
+test("social image is served as a compact 1200 by 600 PNG", async () => {
+  const response = await fetch(`${baseUrl}/og-image.png`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /image\/png/);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  assert.deepEqual(bytes.subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  assert.equal(bytes.readUInt32BE(16), 1200);
+  assert.equal(bytes.readUInt32BE(20), 600);
+  assert.ok(bytes.length < 5 * 1024 * 1024);
+});
+
+test("cross-origin multipart submissions remain forbidden", async () => {
+  const body = new FormData();
+  body.append("file", new Blob(["A sample document."], { type: "text/plain" }), "sample.txt");
+  const response = await fetch(`${baseUrl}/api/summarize`, {
+    method: "POST", headers: { Origin: "https://untrusted.example" }, body,
+  });
+  assert.equal(response.status, 403);
+});

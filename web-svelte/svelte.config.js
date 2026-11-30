@@ -13,7 +13,7 @@ const config = {
 
     // CSRF protection
     csrf: {
-      checkOrigin: true,
+      trustedOrigins: [],
     },
 
     // Security settings for embedded apps

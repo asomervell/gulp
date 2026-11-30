@@ -10,12 +10,12 @@ Gulp is a speed-reading web application that processes user-provided URLs and fi
 
 ### 1. Rate Limiting
 
-All requests are rate-limited to prevent abuse:
+The Node request hook applies an in-memory limiter:
 
-- **General requests**: 60 requests per minute per IP
-- **API requests**: 15 requests per minute per IP
+- **General requests**: 30 requests per minute per reported IP
+- **API requests**: 10 requests per minute per reported IP
 
-Rate limit headers are included in all responses:
+Normal application responses and rate-limit rejections include rate-limit headers:
 - `X-RateLimit-Remaining`: Requests remaining in current window
 - `X-RateLimit-Reset`: Unix timestamp when the window resets
 
@@ -41,7 +41,7 @@ Rate limit headers are included in all responses:
 
 ### 3. Security Headers
 
-All responses include the following security headers:
+Normal application responses include the following security headers. Early hook rejections are returned separately:
 
 | Header | Value | Purpose |
 |--------|-------|---------|
@@ -50,24 +50,27 @@ All responses include the following security headers:
 | `X-XSS-Protection` | `1; mode=block` | XSS filter (legacy browsers) |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | Control referrer information |
 | `Permissions-Policy` | Restrictive | Disable unnecessary browser features |
-| `Content-Security-Policy` | Strict policy | Prevent XSS and injection attacks |
+| `Content-Security-Policy` | Same-origin resources with inline scripts/styles allowed | Restrict resource origins; not a replacement for safe rendering |
 
 ### 4. CSRF Protection
 
 SvelteKit's built-in CSRF protection is enabled:
-- Origin checking is enforced on all mutating requests
-- Requests from different origins are rejected
+- Production form-like mutating requests are checked against the server origin
+- `csrf.trustedOrigins` is empty; no cross-origin form origins are trusted
+- This does not authenticate API callers or provide a provider usage quota
 
 ### 5. API Security
 
 - All API keys are stored as environment variables (never exposed to client)
-- Private environment variables use `$env/static/private`
+- Provider keys are read at runtime through `$env/dynamic/private`
 - Only `PUBLIC_` prefixed variables are exposed to the client
 
 ### 6. Request Size Limits
 
 - Maximum request body size: 50MB
-- Content-Length header is validated before processing
+- The hook checks the declared Content-Length before processing
+- Keep a finite Node adapter `BODY_SIZE_LIMIT` (the supplied deployment sets 52428800); header inspection is not an independent streaming body limit
+- The selected file is checked against the 20 MiB limit after multipart parsing
 
 ### 7. Suspicious Path Blocking
 
@@ -79,13 +82,19 @@ Common attack paths are blocked and return 404:
 
 ## Environment Variables
 
-Required environment variables (never commit these):
+Optional service environment variables (never commit real values; plain-text reading needs none):
 
 ```
 GROQ_API_KEY=your_groq_api_key
 OPENAI_API_KEY=your_openai_api_key
 FIRECRAWL_API_KEY=your_firecrawl_api_key
 ```
+
+## Browser persistence and external services
+
+Pasted plain text is tokenized and rendered in the browser with escaped Svelte text interpolation. The current text, reading position, and speed are saved in unencrypted localStorage under `rsvp-state`. Other code running on the same origin, or someone using the same browser profile, may be able to read that state. Clear site data to remove it; this is not encrypted document storage.
+
+URL and file workflows send content to the configured third-party providers. The HTTP endpoints are anonymous and use server-owned provider accounts. Before public deployment, assess trusted ingress address handling, edge rate limits, shared usage budgets, concurrent upload limits, and provider spending caps. A process-local limiter is not a distributed quota system. Verify provider destination restrictions rather than treating a literal hostname denylist as a complete SSRF boundary.
 
 ## Deployment Recommendations
 
