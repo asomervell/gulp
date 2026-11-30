@@ -75,9 +75,10 @@ test("social crawlers receive complete metadata without JavaScript", async () =>
   const response = await fetch(baseUrl, { headers: { "User-Agent": "Twitterbot/1.0" } });
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /property="og:image" content="https:\/\/gulp\.rsvp\/og-image\.png"/);
+  assert.match(html, /property="og:image" content="https:\/\/gulp\.rsvp\/social\/gulp-card-v2\.png"/);
+  assert.match(html, /property="og:image:secure_url" content="https:\/\/gulp\.rsvp\/social\/gulp-card-v2\.png"/);
   assert.match(html, /name="twitter:card" content="summary_large_image"/);
-  assert.match(html, /name="twitter:image" content="https:\/\/gulp\.rsvp\/og-image\.png"/);
+  assert.match(html, /name="twitter:image" content="https:\/\/gulp\.rsvp\/social\/gulp-card-v2\.png"/);
   assert.match(html, /property="og:image:alt" content="[^"]+"/);
   const robots = await fetch(`${baseUrl}/robots.txt`);
   assert.equal(robots.status, 200);
@@ -85,7 +86,7 @@ test("social crawlers receive complete metadata without JavaScript", async () =>
 });
 
 test("social image is served as a compact 1200 by 600 PNG", async () => {
-  const response = await fetch(`${baseUrl}/og-image.png`);
+  const response = await fetch(`${baseUrl}/social/gulp-card-v2.png`);
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type"), /image\/png/);
   const bytes = Buffer.from(await response.arrayBuffer());

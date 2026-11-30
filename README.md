@@ -142,9 +142,9 @@ A healthy response alone does not test secrets. With real credentials, verify an
 
 ## Social sharing
 
-Open Graph and X `summary_large_image` metadata is present in initial server HTML. The social image is `web-svelte/static/og-image.png`, a 1200 × 600 PNG (~31 KB), with an absolute URL of `https://gulp.rsvp/og-image.png` and descriptive alt text. `robots.txt` allows crawling.
+Open Graph and X `summary_large_image` metadata is present in initial server HTML. The social image is `web-svelte/static/social/gulp-card-v2.png`, a 1200 × 600 PNG (~31 KB), with an absolute URL of `https://gulp.rsvp/social/gulp-card-v2.png` and descriptive alt text. `robots.txt` allows crawling.
 
-X needs public 200 responses for the page and image. Local tests verify those responses but not X's cache refresh. Deploy the updated app and ensure no login/bot challenge blocks crawlers.
+Both `og:image` and `twitter:image` point to the versioned image URL, with `og:image:secure_url` explicitly set. The original `/og-image.png` remains available for older shares. X needs public 200 responses for the page and image. When replacing the artwork, use a new filename and update both tags so old image URLs remain stable. Live Twitterbot requests verify the HTML metadata and PNG responses; they do not prove X has refreshed its cached card. If a new post still shows an older preview, try the fresh page URL `https://gulp.rsvp/?card=v2` in the X composer without posting.
 
 ## Troubleshooting
 

@@ -391,7 +391,8 @@
 	<meta property="og:title" content="Gulp — A simple speed reader" />
 	<meta property="og:description" content="A minimal speed reader. Paste text, set your pace, and focus on one word at a time." />
 	<meta property="og:url" content="https://gulp.rsvp/" />
-	<meta property="og:image" content="https://gulp.rsvp/og-image.png" />
+	<meta property="og:image" content="https://gulp.rsvp/social/gulp-card-v2.png" />
+	<meta property="og:image:secure_url" content="https://gulp.rsvp/social/gulp-card-v2.png" />
 	<meta property="og:image:type" content="image/png" />
 	<meta property="og:image:width" content="1200" />
 	<meta property="og:image:height" content="600" />
@@ -399,7 +400,7 @@
 	<meta name="twitter:card" content="summary_large_image" />
 	<meta name="twitter:title" content="Gulp — A simple speed reader" />
 	<meta name="twitter:description" content="A minimal speed reader. Paste text, set your pace, and focus on one word at a time." />
-	<meta name="twitter:image" content="https://gulp.rsvp/og-image.png" />
+	<meta name="twitter:image" content="https://gulp.rsvp/social/gulp-card-v2.png" />
 	<meta name="twitter:image:alt" content="Gulp. A simple speed reader. One word at a time." />
 </svelte:head>
 
