@@ -5,7 +5,6 @@ Gulp is a minimal rapid serial visual presentation (RSVP) speed reader. Paste te
 ## Repository layout
 
 - **`web-svelte/`**: the active Gulp app: Svelte 5, SvelteKit 2, TypeScript, Tailwind CSS 4, Vite 7, Cloudflare Workers.
-- `web/`: an earlier Next.js Catalyst demo, not the reader.
 - The root package contains styling dependencies only, not application scripts or an npm workspace.
 
 ## Requirements and setup
@@ -149,7 +148,7 @@ X needs public 200 responses for the page and image. Local tests verify those re
 
 ## Troubleshooting
 
-- Missing script: run commands inside `web-svelte`, not the root or old `web` demo.
+- Missing script: run commands inside `web-svelte`, not the root.
 - Missing package/engine errors: use Node 22.18+ and the locked Bun installation. Do not use the latest Cloudflare adapter blindly: the selected 7.x adapter matches this SvelteKit 2 app.
 - Provider 503: configure the corresponding Worker secrets; local `.dev.vars` values do not deploy automatically. If the message mentions OpenAI availability, check API credits, model access and usage limits in the provider account. A valid API key alone does not provide credits. URL processing falls back to basic Markdown cleanup if its OpenAI step fails; file processing needs a successful OpenAI response.
 - Protection 503: ensure all three native rate-limit bindings exist in the active configuration. Check Cloudflare client-address transforms; protection deliberately fails closed.
@@ -165,3 +164,9 @@ X needs public 200 responses for the page and image. Local tests verify those re
 The Workers migration was verified locally on November 30, 2026 with Node 26.13.1 and test execution also on Node 22.23.5: diagnostics reported 0 errors/0 warnings, the Cloudflare adapter build and Wrangler dry-run packaging succeeded, and 34 tests passed. Those initial provider checks used intercepted fixtures. The prior source's forwarding-header bypass was reproduced before the fix; its regression is blocked in the actual packaged Worker. Production was subsequently deployed to the Somervell Cloudflare account: `https://gulp.rsvp/` and `https://gulp-rsvp.somervell.workers.dev/` return the app, the health endpoint returns 200, and the social PNG returns 200. Browser playback, pause, speed adjustment and saved-session recovery passed on the public domain. A bounded live check with connection reuse observed 429 responses despite changing forwarding headers; requests spread across different Cloudflare locations have independent approximate budgets.
 
 The follow-up OpenAI-only change removed the Groq dependency and key requirement. Both production secrets (`FIRECRAWL_API_KEY` and `OPENAI_API_KEY`) are present. The previous `gpt-4.1-nano` returned a retirement error, so all processing now uses `gpt-6-luna` with reasoning disabled; PDF/DOCX use the Responses API and canonical document MIME types. Diagnostics report 0 errors/0 warnings, the build and packaging pass, and all 35 tests pass on Node 26.13.1 and Node 22.23.5, including provider-quota error handling. Live Firecrawl extraction of the IANA example-domain page returns readable text and browser playback works without console errors. OpenAI returns `429` with “no credits remaining” for the configured account, so the URL result uses fallback cleanup and successful live AI text/image/document processing is not yet verified. Add OpenAI API credits, then retry these flows; the revised upload endpoint reports an actionable 503 instead of a generic internal error.
+
+## License
+
+Gulp is open source under the [MIT License](LICENSE), copyright 2026 Andrew Somervell. You can use, modify and redistribute it, including commercially, subject to the license terms.
+
+The bundled Geist Mono font and installed dependencies retain their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md). The unused proprietary Catalyst demo was removed from the current tree and is not included in this MIT grant.

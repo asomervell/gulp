@@ -35,5 +35,6 @@
     "@mendable/firecrawl-js": "^4.11.1",
     "motion": "^12.26.2",
     "openai": "^6.16.0"
-  }
+  },
+  "license": "MIT"
 }
