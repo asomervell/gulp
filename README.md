@@ -5,7 +5,6 @@ Gulp is a minimal rapid serial visual presentation (RSVP) speed reader. Paste te
 ## Repository layout
 
 - **`web-svelte/`**: the Gulp application (Svelte 5, SvelteKit 2, TypeScript, Tailwind CSS 4, Vite 7). Run the commands below here.
-- `web/`: an earlier Next.js Catalyst demo, not the Gulp reader.
 - The root `package.json` contains styling dependencies only; it has no app scripts and is not an npm workspace.
 
 ## Requirements
@@ -130,3 +129,9 @@ On November 30, 2026, starting from commit `fe6e6ba` and with the missing-key st
 - Live provider extraction and document processing were **not tested** because no service credentials were configured.
 
 The original production build failed at module initialization with a missing Firecrawl key. API clients now initialize only when their configured endpoint is requested, so a credential-free build and plain-text reader work normally.
+
+## License
+
+Gulp is open source under the [MIT License](LICENSE), copyright 2026 Andrew Somervell. You can use, modify and redistribute it, including commercially, subject to the license terms.
+
+The bundled Geist Mono font and installed dependencies retain their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md). The unused proprietary Catalyst demo was removed from the current tree and is not included in this MIT grant.

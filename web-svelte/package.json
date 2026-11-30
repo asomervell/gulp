@@ -32,5 +32,6 @@
     "groq-sdk": "^0.37.0",
     "motion": "^12.26.2",
     "openai": "^6.16.0"
-  }
+  },
+  "license": "MIT"
 }
