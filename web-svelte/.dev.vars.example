@@ -1,0 +1,4 @@
+# Local Worker secrets only. Copy to .dev.vars; never commit real values.
+FIRECRAWL_API_KEY=
+GROQ_API_KEY=
+OPENAI_API_KEY=

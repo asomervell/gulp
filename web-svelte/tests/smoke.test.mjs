@@ -1,50 +1,16 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { createServer } from "node:net";
 import { after, before, test } from "node:test";
+import { createWorker } from "./helpers/worker.mjs";
 
 let app;
-let baseUrl;
-let output = "";
-
+let fetch;
+const baseUrl = "https://gulp.rsvp";
 before(async () => {
-  // Reserve a free local port before starting the built Node server.
-  const reservation = createServer();
-  reservation.listen(0, "127.0.0.1");
-  await once(reservation, "listening");
-  const port = reservation.address().port;
-  await new Promise((resolve) => reservation.close(resolve));
-  baseUrl = `http://127.0.0.1:${port}`;
-  app = spawn(process.execPath, ["build/index.js"], {
-    env: {
-      ...process.env,
-      HOST: "127.0.0.1", PORT: String(port), ORIGIN: baseUrl,
-      FIRECRAWL_API_KEY: "", GROQ_API_KEY: "", OPENAI_API_KEY: "",
-      BODY_SIZE_LIMIT: "52428800",
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  app.stdout.on("data", (chunk) => { output += chunk; });
-  app.stderr.on("data", (chunk) => { output += chunk; });
-  // Wait on the listening message so readiness does not consume API rate limits.
-  const deadline = Date.now() + 10000;
-  while (!output.includes("Listening on")) {
-    assert.equal(app.exitCode, null, output);
-    assert.ok(Date.now() < deadline, `Server did not start: ${output}`);
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  const created = await createWorker();
+  app = created.worker;
+  fetch = created.fetch;
 });
-
-after(async () => {
-  if (app && app.exitCode === null) {
-    const exited = once(app, "exit");
-    app.kill("SIGTERM");
-    const fallback = setTimeout(() => app.kill("SIGKILL"), 2000);
-    await exited;
-    clearTimeout(fallback);
-  }
-});
+after(async () => { await app?.dispose(); });
 
 function extract(body) {
   return fetch(`${baseUrl}/api/extract`, {

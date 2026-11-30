@@ -1,143 +1,37 @@
-# Security Documentation
+# Gulp security notes
 
-This document outlines the security measures implemented in the Gulp RSVP application.
+The active app runs on Cloudflare Workers. These notes describe implemented controls and their limits, not a security certification.
 
-## Overview
+## Provider authority and browser data
 
-Gulp is a speed-reading web application that processes user-provided URLs and files. Security is critical as we handle external content and third-party API integrations.
+Pasted text is tokenized in the browser and rendered using escaped Svelte text interpolation. The current text, position and speed are saved in unencrypted localStorage under `rsvp-state`. Someone using the same browser profile, or code running on the same origin, may read it. Clear site data to remove it.
 
-## Security Measures
+URL/file services send content to Firecrawl, Groq and OpenAI using private Worker secret bindings read from `event.platform.env`. The endpoints are anonymous. Configure provider account spending caps and monitor usage. Runtime secret values must never be committed, bundled into browser code or put in public variables. Local `.dev.vars` is ignored by Git and is not production configuration.
 
-### 1. Rate Limiting
+## Rate limiting
 
-The Node request hook applies an in-memory limiter:
+SvelteKit's resolved `event.route.id` determines the API/provider guard, including encoded URL aliases. Client identity is obtained through the Cloudflare adapter, not the incoming X-Forwarded-For or X-Real-IP headers. Production must use genuine Cloudflare ingress; same-zone Workers/proxies must not rewrite the trusted address with user input.
 
-- **General requests**: 30 requests per minute per reported IP
-- **API requests**: 10 requests per minute per reported IP
+Cloudflare native bindings enforce approximate 60-second budgets: 10 API requests per client, 30 dynamic general requests per client, and a shared 100 provider-route POST requests. Health checks are exempt; static assets have separate serving. Protection failures or missing bindings/address fail closed with 503. Rate rejections return 429 and Retry-After. The native API does not expose an exact remaining-count value.
 
-Normal application responses and rate-limit rejections include rate-limit headers:
-- `X-RateLimit-Remaining`: Requests remaining in current window
-- `X-RateLimit-Reset`: Unix timestamp when the window resets
+These counters apply separately per Cloudflare location and may exceed the threshold during synchronization. The shared provider guard is not a strict global cost cap or an authentication system. Use provider spending limits and a shared durable quota when stronger guarantees are required. A process-local Map is no longer used.
 
-### 2. Input Validation
+## Requests, uploads and URLs
 
-#### URL Validation (SSRF Protection)
-- Only HTTP and HTTPS protocols are allowed
-- Maximum URL length: 2048 characters
-- Blocked hosts include:
-  - `localhost`, `127.0.0.1`, `::1`
-  - Private IP ranges (10.x, 172.16-31.x, 192.168.x)
-  - Link-local addresses (169.254.x)
-  - Cloud metadata endpoints (169.254.169.254, metadata.google)
-  - Internal domains (.internal, .local)
+Both API parsers count actual bytes while consuming their request streams. URL JSON has a 64 KiB cap; multipart requests have a 50 MiB cap. A selected upload must additionally be 20 MiB or smaller. Content-Length is an early rejection hint, not the only enforcement. The old Node BODY_SIZE_LIMIT is not a Worker control.
 
-#### File Upload Validation
-- Maximum file size: 20MB
-- Allowed file types (whitelist):
-  - Documents: PDF, DOCX, TXT, MD, HTML, RTF, CSV, JSON, XML, YAML
-  - Images: PNG, JPG, JPEG, GIF, WEBP
-- Filename sanitization to prevent path traversal
-- MIME type validation
+The server validates extension/MIME against accepted document/text/image types and sanitizes filenames. These are input checks, not malware scanning or proof of provider format support. File data is decoded or sent as base64; the app does not execute uploaded files or write them to a local filesystem. Concurrent multipart/base64 processing can still consume Worker memory; deployer load testing and suitable limits remain necessary.
 
-### 3. Security Headers
+URLs are restricted to HTTP(S), limited to 2048 characters, and checked against literal local/private hostname patterns. URL retrieval is delegated to Firecrawl. The local denylist is not a complete DNS/redirect SSRF boundary for the provider's own network; verify the provider's destination restrictions.
 
-Normal application responses include the following security headers. Early hook rejections are returned separately:
+## Browser protections
 
-| Header | Value | Purpose |
-|--------|-------|---------|
-| `X-Frame-Options` | `DENY` | Prevent clickjacking |
-| `X-Content-Type-Options` | `nosniff` | Prevent MIME sniffing |
-| `X-XSS-Protection` | `1; mode=block` | XSS filter (legacy browsers) |
-| `Referrer-Policy` | `strict-origin-when-cross-origin` | Control referrer information |
-| `Permissions-Policy` | Restrictive | Disable unnecessary browser features |
-| `Content-Security-Policy` | Same-origin resources with inline scripts/styles allowed | Restrict resource origins; not a replacement for safe rendering |
+Production SvelteKit form-origin checks remain enabled with no trusted cross-origin form origins. They do not authenticate non-browser API clients or constrain provider usage by themselves.
 
-### 4. CSRF Protection
+Dynamic responses, including hook rejections, receive frame protection, no-sniff, referrer/permissions policies, and CSP. The CSP permits inline scripts/styles and is not a replacement for escaped rendering. Static assets receive appropriate headers from the root `_headers` configuration.
 
-SvelteKit's built-in CSRF protection is enabled:
-- Production form-like mutating requests are checked against the server origin
-- `csrf.trustedOrigins` is empty; no cross-origin form origins are trusted
-- This does not authenticate API callers or provide a provider usage quota
+## Deployment and reporting
 
-### 5. API Security
+Use HTTPS on the Worker custom domain. Verify the active Cloudflare zone, custom-domain association, certificates and secret names. Health status means the app responds, not that keys or quotas work. Keep SDK/framework dependencies reviewed and updated.
 
-- All API keys are stored as environment variables (never exposed to client)
-- Provider keys are read at runtime through `$env/dynamic/private`
-- Only `PUBLIC_` prefixed variables are exposed to the client
-
-### 6. Request Size Limits
-
-- Maximum request body size: 50MB
-- The hook checks the declared Content-Length before processing
-- Keep a finite Node adapter `BODY_SIZE_LIMIT` (the supplied deployment sets 52428800); header inspection is not an independent streaming body limit
-- The selected file is checked against the 20 MiB limit after multipart parsing
-
-### 7. Suspicious Path Blocking
-
-Common attack paths are blocked and return 404:
-- `/.env`, `/.git`
-- `/wp-admin`, `/wp-login`
-- `/phpmyadmin`, `/admin`
-- `/.htaccess`, `/config`, `/backup`
-
-## Environment Variables
-
-Optional service environment variables (never commit real values; plain-text reading needs none):
-
-```
-GROQ_API_KEY=your_groq_api_key
-OPENAI_API_KEY=your_openai_api_key
-FIRECRAWL_API_KEY=your_firecrawl_api_key
-```
-
-## Browser persistence and external services
-
-Pasted plain text is tokenized and rendered in the browser with escaped Svelte text interpolation. The current text, reading position, and speed are saved in unencrypted localStorage under `rsvp-state`. Other code running on the same origin, or someone using the same browser profile, may be able to read that state. Clear site data to remove it; this is not encrypted document storage.
-
-URL and file workflows send content to the configured third-party providers. The HTTP endpoints are anonymous and use server-owned provider accounts. Before public deployment, assess trusted ingress address handling, edge rate limits, shared usage budgets, concurrent upload limits, and provider spending caps. A process-local limiter is not a distributed quota system. Verify provider destination restrictions rather than treating a literal hostname denylist as a complete SSRF boundary.
-
-## Deployment Recommendations
-
-### Production Checklist
-
-- [ ] Use HTTPS only (configure reverse proxy/load balancer)
-- [ ] Set secure cookie attributes if using sessions
-- [ ] Enable HSTS header at the reverse proxy level
-- [ ] Use a Web Application Firewall (WAF) if available
-- [ ] Monitor rate limit hits for potential attacks
-- [ ] Set up logging and alerting for security events
-- [ ] Regularly update dependencies (`npm audit`)
-
-### Recommended Infrastructure
-
-1. **Reverse Proxy** (nginx, Cloudflare, etc.)
-   - SSL/TLS termination
-   - Additional rate limiting
-   - DDoS protection
-
-2. **Environment**
-   - Use environment variable management (not .env files in production)
-   - Restrict network access to internal services
-
-3. **Monitoring**
-   - Log all API requests
-   - Alert on rate limit violations
-   - Monitor for unusual patterns
-
-## Reporting Security Issues
-
-If you discover a security vulnerability, please report it responsibly by contacting the maintainers directly. Do not open a public issue.
-
-## Dependencies
-
-Regularly audit dependencies for vulnerabilities:
-
-```bash
-npm audit
-```
-
-Update vulnerable packages when fixes are available:
-
-```bash
-npm audit fix
-```
+Report suspected vulnerabilities privately to the maintainer. Do not publish secrets or exploit details in public issues.
