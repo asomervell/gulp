@@ -1,9 +1,11 @@
 import { json, error } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import OpenAI from "openai";
-import { OPENAI_API_KEY } from "$env/static/private";
+import { env } from "$env/dynamic/private";
 
-const openai = new OpenAI({ apiKey: OPENAI_API_KEY });
+function getOpenAI(): OpenAI {
+  return new OpenAI({ apiKey: env.OPENAI_API_KEY });
+}
 
 // Security limits
 const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20MB
@@ -147,6 +149,10 @@ export const POST: RequestHandler = async ({ request }) => {
 
   const ext = filename?.toLowerCase().split(".").pop() || "";
 
+  if (!env.OPENAI_API_KEY) {
+    throw error(503, "File processing is not configured. Set OPENAI_API_KEY on the server, or paste plain text instead.");
+  }
+
   // Handle based on file type
   let processedText: string;
 
@@ -230,7 +236,7 @@ async function processWithOpenAI(
   const base64 = Buffer.from(buffer).toString("base64");
   const dataUrl = `data:${mimeType};base64,${base64}`;
 
-  const response = await openai.chat.completions.create({
+  const response = await getOpenAI().chat.completions.create({
     model: "gpt-4.1-mini",
     messages: [
       {
@@ -287,7 +293,7 @@ async function processImageWithOpenAI(
   const base64 = Buffer.from(buffer).toString("base64");
   const dataUrl = `data:${mimeType};base64,${base64}`;
 
-  const response = await openai.chat.completions.create({
+  const response = await getOpenAI().chat.completions.create({
     model: "gpt-4.1-mini",
     messages: [
       {
@@ -325,7 +331,7 @@ Output rules:
  * Process plain text with OpenAI
  */
 async function processTextWithOpenAI(text: string): Promise<string> {
-  const response = await openai.chat.completions.create({
+  const response = await getOpenAI().chat.completions.create({
     model: "gpt-4.1-nano",
     messages: [
       {
