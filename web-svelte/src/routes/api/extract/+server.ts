@@ -2,10 +2,7 @@ import { json, error } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import Firecrawl from "@mendable/firecrawl-js";
 import Groq from "groq-sdk";
-import { FIRECRAWL_API_KEY, GROQ_API_KEY } from "$env/static/private";
-
-const firecrawl = new Firecrawl({ apiKey: FIRECRAWL_API_KEY });
-const groq = new Groq({ apiKey: GROQ_API_KEY });
+import { env } from "$env/dynamic/private";
 
 // Maximum URL length to prevent abuse
 const MAX_URL_LENGTH = 2048;
@@ -136,6 +133,13 @@ export const POST: RequestHandler = async ({ request }) => {
   } catch (err) {
     throw error(400, err instanceof Error ? err.message : "Invalid URL");
   }
+
+  if (!env.FIRECRAWL_API_KEY || !env.GROQ_API_KEY) {
+    throw error(503, "URL extraction is not configured. Set FIRECRAWL_API_KEY and GROQ_API_KEY on the server, or paste plain text instead.");
+  }
+
+  const firecrawl = new Firecrawl({ apiKey: env.FIRECRAWL_API_KEY });
+  const groq = new Groq({ apiKey: env.GROQ_API_KEY });
 
   // Step 1: Extract content using Firecrawl
   let rawContent: string;
